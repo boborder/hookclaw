@@ -1,0 +1,73 @@
+name: clawcrown
+
+# OpenClaw + xrpl-mint MCP plugin
+# Usage:
+#   1. cp .env.example .env  &&  edit values
+#   2. docker compose up -d
+#   3. docker compose exec openclaw-cli openclaw onboard      # first time only
+#   4. docker compose exec openclaw-cli openclaw mcp set xrpl-mint \
+#        '{"command":"node","args":["/plugins/xrpl-mint/dist/server.js"],"env":{"ISSUER_SEED":"'"$ISSUER_SEED"'","XRPL_ENDPOINT":"wss://s.altnet.rippletest.net:51233"}}'
+#   5. open http://127.0.0.1:18789/
+
+services:
+  openclaw-gateway:
+    image: ${OPENCLAW_IMAGE:-ghcr.io/openclaw/openclaw:latest}
+    environment:
+      HOME: /home/node
+      TERM: xterm-256color
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLOUDFLARE_API_KEY: ${CLOUDFLARE_API_KEY:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_GATEWAY_ID: ${CLOUDFLARE_GATEWAY_ID:-}
+      TZ: ${OPENCLAW_TZ:-Asia/Tokyo}
+    volumes:
+      - ${HOME}/.openclaw:/home/node/.openclaw
+      - ${HOME}/.openclaw/workspace:/home/node/.openclaw/workspace
+      - ./plugins:/plugins:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "18789:18789"
+      - "18790:18790"
+    init: true
+    restart: unless-stopped
+    command:
+      ["node", "dist/index.js", "gateway", "--bind", "lan", "--port", "18789", "--allow-unconfigured"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:18789/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  openclaw-cli:
+    image: ${OPENCLAW_IMAGE:-ghcr.io/openclaw/openclaw:latest}
+    network_mode: "service:openclaw-gateway"
+    cap_drop: [NET_RAW, NET_ADMIN]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME: /home/node
+      TERM: xterm-256color
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLOUDFLARE_API_KEY: ${CLOUDFLARE_API_KEY:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_GATEWAY_ID: ${CLOUDFLARE_GATEWAY_ID:-}
+      TZ: ${OPENCLAW_TZ:-Asia/Tokyo}
+    volumes:
+      - ${HOME}/.openclaw:/home/node/.openclaw
+      - ${HOME}/.openclaw/workspace:/home/node/.openclaw/workspace
+      - ./plugins:/plugins:ro
+    stdin_open: true
+    tty: true
+    init: true
+    entrypoint: ["node", "dist/index.js"]
+    depends_on:
+      - openclaw-gateway
